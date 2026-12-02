@@ -15,6 +15,7 @@ dependencies {
     implementation 'com.google.code.gson:gson:2.14.0'
     implementation 'tech.tablesaw:tablesaw-core:0.44.4'
     implementation 'com.github.haifengl:smile-core:3.0.2'
+    implementation 'com.google.ortools:ortools-java:9.15.6755'
 
     // Website: Vaadin, started from Application.main() by Vaadin Boot (no Spring Boot needed)
     implementation 'com.vaadin:vaadin-core:24.9.7'

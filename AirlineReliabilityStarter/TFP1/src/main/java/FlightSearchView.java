@@ -331,9 +331,30 @@ public class FlightSearchView extends VerticalLayout {
         } else if (SAFEST.equals(choice)) {
             shown.sort(riskOrder());
         } else {
-            setBalancedScores(shown);
-            shown.sort(Comparator.comparingDouble(i -> scores.get(i)));
+            // Balanced: the OR-Tools recommender picks the order. It keeps the
+            // max price and stops limits as constraints and weighs price,
+            // travel time and delay risk equally.
+            List<Itinerary> ranked = TripRecommender.rank(shown, risks,
+                    maxPrice.getValue(), stopsLimit(), 1, 1, 1);
+            shown.clear();
+            shown.addAll(ranked);
         }
+    }
+
+    // Turns the Stops box into a number for the OR-Tools constraint.
+    private int stopsLimit() {
+        String allowed = maxStops.getValue();
+
+        if (NONSTOP.equals(allowed)) {
+            return 0;
+        }
+        if (ONE_STOP.equals(allowed)) {
+            return 1;
+        }
+        if (TWO_STOPS.equals(allowed)) {
+            return 2;
+        }
+        return 99;   // any number of stops
     }
 
     // AI helped me design the Balanced score. Each option gets a number from
