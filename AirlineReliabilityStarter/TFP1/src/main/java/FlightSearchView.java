@@ -1,25 +1,38 @@
+import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.combobox.ComboBox;
 import com.vaadin.flow.component.datepicker.DatePicker;
+import com.vaadin.flow.component.grid.ColumnTextAlign;
 import com.vaadin.flow.component.grid.Grid;
-import com.vaadin.flow.component.html.H2;
+import com.vaadin.flow.component.grid.GridVariant;
+import com.vaadin.flow.component.html.H1;
+import com.vaadin.flow.component.html.H4;
 import com.vaadin.flow.component.html.Paragraph;
+import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.component.icon.Icon;
+import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.component.notification.Notification;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
+import com.vaadin.flow.component.select.Select;
+import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.router.PageTitle;
 import com.vaadin.flow.router.Route;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * The home page: pick two airports by city or name, pick a date, and see
- * the Ignav flight options with the airport codes spelled out.
+ * the Ignav flight options with the airport codes spelled out, a delay
+ * risk for each trip, and the options ranked by what matters to the user.
  */
 @Route("")
 @PageTitle("Compare Flights")
@@ -28,14 +41,45 @@ public class FlightSearchView extends VerticalLayout {
     private static final DateTimeFormatter TIME =
             DateTimeFormatter.ofPattern("EEE MMM d, h:mm a", Locale.US);
 
+    // Choices for the preference boxes.
+    private static final String ANY_STOPS = "Any number";
+    private static final String NONSTOP = "Nonstop only";
+    private static final String ONE_STOP = "1 stop or fewer";
+    private static final String TWO_STOPS = "2 stops or fewer";
+
+    private static final String BALANCED = "Balanced";
+    private static final String CHEAPEST = "Lowest price";
+    private static final String FASTEST = "Shortest trip";
+    private static final String SAFEST = "Lowest delay risk";
+
     private final AirportDirectory airports = AirportDirectory.shared();
     private final IgnavClient ignav = new IgnavClient();
 
+    // Search boxes
     private final ComboBox<Airport> from = airportBox("From");
     private final ComboBox<Airport> to = airportBox("To");
     private final DatePicker date = new DatePicker("Departure date");
+
+    // Preference boxes
+    private final IntegerField maxPrice = new IntegerField("Max price");
+    private final Select<String> maxStops = new Select<>();
+    private final Select<String> priority = new Select<>();
+
     private final Paragraph summary = new Paragraph();
     private final Grid<Itinerary> results = new Grid<>(Itinerary.class, false);
+    private final Paragraph riskNote = new Paragraph();
+
+    // Every option from the last search, before the preferences are applied.
+    private List<Itinerary> allOptions = new ArrayList<>();
+
+    // The delay risk for each option (null when there is no estimate),
+    // worked out once per search so the table does not recalculate it.
+    private final Map<Itinerary, Double> risks = new HashMap<>();
+
+    // The Balanced score for each option shown (lower is better).
+    private final Map<Itinerary, Double> scores = new HashMap<>();
+
+    private String searchedRoute = "";
 
     public FlightSearchView() {
         // Ignav needs a future date.
@@ -44,18 +88,69 @@ public class FlightSearchView extends VerticalLayout {
 
         Button search = new Button("Search flights", e -> search());
         search.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        search.setIcon(VaadinIcon.SEARCH.create());
 
         HorizontalLayout form = new HorizontalLayout(from, to, date, search);
         form.setAlignItems(Alignment.BASELINE);
 
+        setupPreferences();
+        HorizontalLayout preferences = new HorizontalLayout(maxPrice, maxStops, priority);
+        preferences.setAlignItems(Alignment.BASELINE);
+
         setupResults();
         results.setVisible(false);
+        riskNote.setVisible(false);
 
-        add(new H2("Compare flights"),
-                new Paragraph("Type a city, an airport name, or a three-letter code."),
-                form,
-                summary,
-                results);
+        // Small gray text for the notes under the table.
+        riskNote.getStyle().set("font-size", "var(--lumo-font-size-s)");
+        riskNote.getStyle().set("color", "var(--lumo-secondary-text-color)");
+        summary.getStyle().set("font-weight", "600");
+
+        // AI helped me lay the page out as a header and two white panels
+        // on a light gray background, centered and no wider than 1200px.
+        setWidthFull();
+        setMaxWidth("1200px");
+        getStyle().set("margin", "0 auto");
+        setPadding(true);
+
+        add(header(),
+                panel(new H4("Where and when"), form,
+                        new H4("Your preferences"), preferences),
+                panel(summary, results, riskNote));
+    }
+
+    // Airplane icon, title and a one-line explanation.
+    private Component header() {
+        Icon plane = VaadinIcon.AIRPLANE.create();
+        plane.setSize("2.2em");
+        plane.setColor("var(--lumo-primary-color)");
+
+        H1 title = new H1("Compare Flights");
+        title.getStyle().set("margin", "0");
+        title.getStyle().set("font-size", "var(--lumo-font-size-xxxl)");
+
+        Paragraph subtitle = new Paragraph("Find a flight by city or airport name, "
+                + "then compare price, travel time and delay risk.");
+        subtitle.getStyle().set("margin", "0");
+        subtitle.getStyle().set("color", "var(--lumo-secondary-text-color)");
+
+        VerticalLayout words = new VerticalLayout(title, subtitle);
+        words.setPadding(false);
+        words.setSpacing(false);
+
+        HorizontalLayout header = new HorizontalLayout(plane, words);
+        header.setAlignItems(Alignment.CENTER);
+        return header;
+    }
+
+    // A white box with rounded corners and a light shadow.
+    private VerticalLayout panel(Component... parts) {
+        VerticalLayout box = new VerticalLayout(parts);
+        box.setPadding(true);
+        box.getStyle().set("background", "var(--lumo-base-color)");
+        box.getStyle().set("border-radius", "var(--lumo-border-radius-l)");
+        box.getStyle().set("box-shadow", "var(--lumo-box-shadow-s)");
+        return box;
     }
 
     // AI helped me build a drop-down that searches the airport list,
@@ -97,6 +192,27 @@ public class FlightSearchView extends VerticalLayout {
         return airport.matches(typed);
     }
 
+    // AI helped me add preference boxes that re-sort and filter the last
+    // search's options right away, without asking Ignav again.
+    private void setupPreferences() {
+        maxPrice.setPlaceholder("No limit");
+        maxPrice.setMin(0);
+        maxPrice.setClearButtonVisible(true);
+        maxPrice.setHelperText("Leave empty for no limit");
+        maxPrice.addValueChangeListener(e -> showOptions());
+
+        maxStops.setLabel("Stops");
+        maxStops.setItems(ANY_STOPS, NONSTOP, ONE_STOP, TWO_STOPS);
+        maxStops.setValue(ANY_STOPS);
+        maxStops.addValueChangeListener(e -> showOptions());
+
+        priority.setLabel("What matters most");
+        priority.setItems(BALANCED, CHEAPEST, FASTEST, SAFEST);
+        priority.setValue(BALANCED);
+        priority.setHelperText("Sets the order of the results");
+        priority.addValueChangeListener(e -> showOptions());
+    }
+
     private void search() {
         Airport origin = from.getValue();
         Airport destination = to.getValue();
@@ -116,36 +232,206 @@ public class FlightSearchView extends VerticalLayout {
             return;
         }
 
+        allOptions = new ArrayList<>();
+        risks.clear();
+        searchedRoute = origin.fullLabel() + " to " + destination.fullLabel();
+
         // The page waits here until Ignav answers.
-        List<Itinerary> itineraries;
         try {
-            itineraries = ignav.searchOneWay(origin.code(), destination.code(), day);
+            allOptions = ignav.searchOneWay(origin.code(), destination.code(), day);
         } catch (Exception e) {
             summary.setText("The search did not finish: " + e.getMessage());
-            results.setVisible(false);
+            hideResults();
             return;
         }
 
-        if (itineraries.isEmpty()) {
-            summary.setText("No flights found from " + origin.fullLabel()
-                    + " to " + destination.fullLabel() + ".");
-            results.setVisible(false);
+        if (allOptions.isEmpty()) {
+            summary.setText("No flights found from " + searchedRoute + ".");
+            hideResults();
             return;
         }
 
-        summary.setText(itineraries.size() + " options from " + origin.fullLabel()
-                + " to " + destination.fullLabel()
-                + ". Prices are from Ignav at the time of this search.");
-        results.setItems(itineraries);
+        for (Itinerary itinerary : allOptions) {
+            risks.put(itinerary, tripRisk(itinerary));
+        }
+
+        showOptions();
+    }
+
+    // Applies the preference boxes to the last search and fills the table.
+    private void showOptions() {
+        if (allOptions.isEmpty()) {
+            return;
+        }
+
+        List<Itinerary> shown = new ArrayList<>();
+        for (Itinerary itinerary : allOptions) {
+            if (fitsLimits(itinerary)) {
+                shown.add(itinerary);
+            }
+        }
+
+        if (shown.isEmpty()) {
+            summary.setText("None of the " + allOptions.size() + " options from "
+                    + searchedRoute + " fit your limits. Raise the max price "
+                    + "or allow more stops.");
+            hideResults();
+            return;
+        }
+
+        sortByPriority(shown);
+
+        summary.setText(shown.size() + " of " + allOptions.size() + " options from "
+                + searchedRoute + ", best match first (" + priority.getValue()
+                + "). Prices are from Ignav at the time of this search.");
+        results.setItems(shown);
         results.setVisible(true);
+
+        if (DelayModel.shared() == null) {
+            riskNote.setText(DelayModel.problem());
+        } else {
+            riskNote.setText("Delay risk is the chance that at least one flight on the "
+                    + "trip arrives 15 or more minutes late. It comes from the team's "
+                    + "model trained on January BTS flights, using the route, the "
+                    + "departure hour and the day of the week. It does not include "
+                    + "the airline, and it assumes the flight is not cancelled or "
+                    + "diverted.");
+        }
+        riskNote.setVisible(true);
+    }
+
+    private boolean fitsLimits(Itinerary itinerary) {
+        Integer limit = maxPrice.getValue();
+        if (limit != null && itinerary.getPrice().doubleValue() > limit) {
+            return false;
+        }
+
+        int stops = itinerary.getConnectionCount();
+        String allowed = maxStops.getValue();
+
+        if (NONSTOP.equals(allowed)) {
+            return stops == 0;
+        }
+        if (ONE_STOP.equals(allowed)) {
+            return stops <= 1;
+        }
+        if (TWO_STOPS.equals(allowed)) {
+            return stops <= 2;
+        }
+        return true;
+    }
+
+    private void sortByPriority(List<Itinerary> shown) {
+        String choice = priority.getValue();
+
+        if (CHEAPEST.equals(choice)) {
+            shown.sort(Comparator.comparing(Itinerary::getPrice));
+        } else if (FASTEST.equals(choice)) {
+            shown.sort(Comparator.comparingLong(Itinerary::getTotalDurationMinutes));
+        } else if (SAFEST.equals(choice)) {
+            shown.sort(riskOrder());
+        } else {
+            setBalancedScores(shown);
+            shown.sort(Comparator.comparingDouble(i -> scores.get(i)));
+        }
+    }
+
+    // AI helped me design the Balanced score. Each option gets a number from
+    // 0 (best of the options shown) to 1 (worst) for price, total time and
+    // delay risk, and the score is their average. Unknown risk counts as 0.5,
+    // the middle, so a missing estimate neither helps nor hurts an option.
+    private void setBalancedScores(List<Itinerary> shown) {
+        double minPrice = Double.MAX_VALUE, maxPriceSeen = 0;
+        double minTime = Double.MAX_VALUE, maxTime = 0;
+        double minRisk = Double.MAX_VALUE, maxRisk = 0;
+
+        for (Itinerary itinerary : shown) {
+            double price = itinerary.getPrice().doubleValue();
+            double time = itinerary.getTotalDurationMinutes();
+            Double risk = risks.get(itinerary);
+
+            minPrice = Math.min(minPrice, price);
+            maxPriceSeen = Math.max(maxPriceSeen, price);
+            minTime = Math.min(minTime, time);
+            maxTime = Math.max(maxTime, time);
+
+            if (risk != null) {
+                minRisk = Math.min(minRisk, risk);
+                maxRisk = Math.max(maxRisk, risk);
+            }
+        }
+
+        scores.clear();
+        for (Itinerary itinerary : shown) {
+            double priceScore = scale(itinerary.getPrice().doubleValue(), minPrice, maxPriceSeen);
+            double timeScore = scale(itinerary.getTotalDurationMinutes(), minTime, maxTime);
+
+            Double risk = risks.get(itinerary);
+            double riskScore = 0.5;
+            if (risk != null) {
+                riskScore = scale(risk, minRisk, maxRisk);
+            }
+
+            scores.put(itinerary, (priceScore + timeScore + riskScore) / 3);
+        }
+    }
+
+    // Turns a value into 0 (the lowest seen) through 1 (the highest seen).
+    private static double scale(double value, double min, double max) {
+        if (max <= min) {
+            return 0;
+        }
+        return (value - min) / (max - min);
+    }
+
+    // AI helped me combine the flights on one trip. The trip has no late
+    // flight only if every flight is on time, so we multiply each flight's
+    // on-time chance and subtract from 1. This treats the flights as
+    // independent, which is a simplification.
+    private Double tripRisk(Itinerary itinerary) {
+        RouteDelayPredictor model = DelayModel.shared();
+        if (model == null) {
+            return null;
+        }
+
+        double allOnTime = 1.0;
+        for (FlightSegment segment : itinerary.getSegments()) {
+            RouteDelayPredictor.Result result = model.predict(segment);
+
+            // One flight without an estimate means no estimate for the trip.
+            if (!result.available()) {
+                return null;
+            }
+            allOnTime = allOnTime * (1 - result.probability());
+        }
+
+        return 1 - allOnTime;
+    }
+
+    // Lowest risk first, options without an estimate last.
+    private Comparator<Itinerary> riskOrder() {
+        return Comparator.comparing((Itinerary i) -> risks.get(i),
+                Comparator.nullsLast(Comparator.naturalOrder()));
+    }
+
+    private void hideResults() {
+        results.setVisible(false);
+        riskNote.setVisible(false);
     }
 
     private void setupResults() {
         results.addColumn(this::airlines)
                 .setHeader("Airline");
 
+        // Striped rows are easier to read across, and long routes wrap
+        // onto a second line instead of being cut off.
+        results.addThemeVariants(GridVariant.LUMO_ROW_STRIPES,
+                GridVariant.LUMO_WRAP_CELL_CONTENT);
+        results.setAllRowsVisible(true);
+
         results.addColumn(i -> i.getCurrency() + " " + i.getPrice().toPlainString())
                 .setHeader("Price")
+                .setTextAlign(ColumnTextAlign.END)
                 .setComparator(Itinerary::getPrice);
 
         results.addColumn(i -> i.getSegments().get(0).getDepartureTime().format(TIME))
@@ -167,6 +453,42 @@ public class FlightSearchView extends VerticalLayout {
         results.addColumn(this::stops)
                 .setHeader("Stops")
                 .setComparator(Itinerary::getConnectionCount);
+
+        results.addComponentColumn(this::riskLabel)
+                .setHeader("Delay risk")
+                .setComparator(riskOrder());
+    }
+
+    // AI helped me color the delay risk so it can be read at a glance:
+    // green under 20%, orange from 20% to 35%, red above 35%.
+    private Span riskLabel(Itinerary itinerary) {
+        Double risk = risks.get(itinerary);
+
+        if (risk == null) {
+            Span unknown = new Span("Not available");
+            unknown.getStyle().set("color", "var(--lumo-secondary-text-color)");
+            return unknown;
+        }
+
+        long percent = Math.round(risk * 100);
+        String level;
+        String color;
+
+        if (percent < 20) {
+            level = "Low";
+            color = "var(--lumo-success-text-color)";
+        } else if (percent <= 35) {
+            level = "Medium";
+            color = "var(--lumo-warning-text-color, #b45309)";
+        } else {
+            level = "High";
+            color = "var(--lumo-error-text-color)";
+        }
+
+        Span label = new Span(percent + "% " + level);
+        label.getStyle().set("color", color);
+        label.getStyle().set("font-weight", "600");
+        return label;
     }
 
     private String route(Itinerary itinerary) {
