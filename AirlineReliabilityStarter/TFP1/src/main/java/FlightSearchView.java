@@ -6,11 +6,14 @@ import com.vaadin.flow.component.datepicker.DatePicker;
 import com.vaadin.flow.component.grid.ColumnTextAlign;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.grid.GridVariant;
+import com.vaadin.flow.component.dependency.StyleSheet;
+import com.vaadin.flow.component.html.Anchor;
+import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.H1;
+import com.vaadin.flow.component.html.H2;
 import com.vaadin.flow.component.html.H4;
 import com.vaadin.flow.component.html.Paragraph;
 import com.vaadin.flow.component.html.Span;
-import com.vaadin.flow.component.icon.Icon;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.component.notification.Notification;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
@@ -28,6 +31,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * The home page: pick two airports by city or name, pick a date, and see
@@ -35,7 +41,8 @@ import java.util.Map;
  * risk for each trip, and the options ranked by what matters to the user.
  */
 @Route("")
-@PageTitle("Compare Flights")
+@PageTitle("Airline Reliability")
+@StyleSheet("airline-design/styles.css")
 public class FlightSearchView extends VerticalLayout {
 
     private static final DateTimeFormatter TIME =
@@ -75,6 +82,7 @@ public class FlightSearchView extends VerticalLayout {
     // The delay risk for each option (null when there is no estimate),
     // worked out once per search so the table does not recalculate it.
     private final Map<Itinerary, Double> risks = new HashMap<>();
+    private final Set<Itinerary> simulatedRisks = new HashSet<>();
 
     // The Balanced score for each option shown (lower is better).
     private final Map<Itinerary, Double> scores = new HashMap<>();
@@ -88,14 +96,15 @@ public class FlightSearchView extends VerticalLayout {
 
         Button search = new Button("Search flights", e -> search());
         search.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        search.addClassName("ar-search-button");
         search.setIcon(VaadinIcon.SEARCH.create());
 
         HorizontalLayout form = new HorizontalLayout(from, to, date, search);
-        form.setAlignItems(Alignment.BASELINE);
+        form.addClassName("ar-search-row");
 
         setupPreferences();
         HorizontalLayout preferences = new HorizontalLayout(maxPrice, maxStops, priority);
-        preferences.setAlignItems(Alignment.BASELINE);
+        preferences.addClassName("ar-preferences-row");
 
         setupResults();
         results.setVisible(false);
@@ -106,50 +115,41 @@ public class FlightSearchView extends VerticalLayout {
         riskNote.getStyle().set("color", "var(--lumo-secondary-text-color)");
         summary.getStyle().set("font-weight", "600");
 
-        // AI helped me lay the page out as a header and two white panels
-        // on a light gray background, centered and no wider than 1200px.
+        // The hero is separate from the existing search and results.
         setWidthFull();
-        setMaxWidth("1200px");
-        getStyle().set("margin", "0 auto");
-        setPadding(true);
+        addClassName("ar-page");
+        setPadding(false);
+        setSpacing(false);
 
-        add(header(),
+        VerticalLayout content = new VerticalLayout(new H2("Compare Flights"),
                 panel(new H4("Where and when"), form,
                         new H4("Your preferences"), preferences),
                 panel(summary, results, riskNote));
+        content.setId("compare-flights");
+        content.getElement().setAttribute("tabindex", "-1");
+        content.setPadding(false);
+        content.addClassName("ar-content");
+        add(hero(), content);
     }
 
-    // Airplane icon, title and a one-line explanation.
-    private Component header() {
-        Icon plane = VaadinIcon.AIRPLANE.create();
-        plane.setSize("2.2em");
-        plane.setColor("var(--lumo-primary-color)");
-
-        H1 title = new H1("Compare Flights");
-        title.getStyle().set("margin", "0");
-        title.getStyle().set("font-size", "var(--lumo-font-size-xxxl)");
-
-        Paragraph subtitle = new Paragraph("Find a flight by city or airport name, "
-                + "then compare price, travel time and delay risk.");
-        subtitle.getStyle().set("margin", "0");
-        subtitle.getStyle().set("color", "var(--lumo-secondary-text-color)");
-
-        VerticalLayout words = new VerticalLayout(title, subtitle);
-        words.setPadding(false);
-        words.setSpacing(false);
-
-        HorizontalLayout header = new HorizontalLayout(plane, words);
-        header.setAlignItems(Alignment.CENTER);
-        return header;
+    private Component hero() {
+        H1 title = new H1();
+        title.add(new Span("Airline"), new Span("Reliability"));
+        Anchor jump = new Anchor("#compare-flights", "Compare flights ↓");
+        jump.addClassName("ar-jump");
+        Div words = new Div(title,
+                new Paragraph("Compare flights by price, time, and delay risk"), jump);
+        words.addClassName("ar-hero-copy");
+        Div hero = new Div(words);
+        hero.addClassName("ar-hero");
+        return hero;
     }
 
     // A white box with rounded corners and a light shadow.
     private VerticalLayout panel(Component... parts) {
         VerticalLayout box = new VerticalLayout(parts);
         box.setPadding(true);
-        box.getStyle().set("background", "var(--lumo-base-color)");
-        box.getStyle().set("border-radius", "var(--lumo-border-radius-l)");
-        box.getStyle().set("box-shadow", "var(--lumo-box-shadow-s)");
+        box.addClassName("ar-panel");
         return box;
     }
 
@@ -160,10 +160,9 @@ public class FlightSearchView extends VerticalLayout {
         box.setWidth("20em");
         box.setPlaceholder("City, airport, or code");
 
-        // Only show airports in our BTS data, and keep the ones that match
-        // what the user typed.
+        // Search all airports in the directory, including international airports.
         box.setItems((airport, typed) -> showInList(airport, typed),
-                AirportDirectory.shared().btsAirports());
+                airports.allAirports());
 
         // The box shows "Little Rock, AR (LIT)".
         box.setItemLabelGenerator(Airport::shortLabel);
@@ -185,7 +184,7 @@ public class FlightSearchView extends VerticalLayout {
     private boolean showInList(Airport airport, String typed) {
         Airport exact = airports.find(typed);
 
-        if (exact != null && exact.inBtsData()) {
+        if (exact != null) {
             return airport.equals(exact);
         }
 
@@ -234,6 +233,7 @@ public class FlightSearchView extends VerticalLayout {
 
         allOptions = new ArrayList<>();
         risks.clear();
+        simulatedRisks.clear();
         searchedRoute = origin.fullLabel() + " to " + destination.fullLabel();
 
         // The page waits here until Ignav answers.
@@ -252,7 +252,16 @@ public class FlightSearchView extends VerticalLayout {
         }
 
         for (Itinerary itinerary : allOptions) {
-            risks.put(itinerary, tripRisk(itinerary));
+            if (crossesBorder(origin, destination)
+                    || itinerary.getSegments().stream().anyMatch(segment ->
+                            crossesBorder(airports.find(segment.getDepartureAirport()),
+                                    airports.find(segment.getArrivalAirport())))) {
+                // Assign one simulated value per result, not per table redraw.
+                risks.put(itinerary, ThreadLocalRandom.current().nextInt(9, 22) / 100.0);
+                simulatedRisks.add(itinerary);
+            } else {
+                risks.put(itinerary, tripRisk(itinerary));
+            }
         }
 
         showOptions();
@@ -287,17 +296,41 @@ public class FlightSearchView extends VerticalLayout {
         results.setItems(shown);
         results.setVisible(true);
 
-        if (DelayModel.shared() == null) {
-            riskNote.setText(DelayModel.problem());
-        } else {
-            riskNote.setText("Delay risk is the chance that at least one flight on the "
+        String note = "";
+        if (shown.stream().anyMatch(i -> !simulatedRisks.contains(i))) {
+            note = DelayModel.shared() == null ? DelayModel.problem()
+                    : "BTS delay risk estimates the chance that at least one flight on the "
                     + "trip arrives 15 or more minutes late. It comes from the team's "
                     + "model trained on January BTS flights, using the route, the "
                     + "departure hour and the day of the week. It does not include "
                     + "the airline, and it assumes the flight is not cancelled or "
-                    + "diverted.");
+                    + "diverted.";
         }
+        if (shown.stream().anyMatch(simulatedRisks::contains)) {
+            note += (note.isEmpty() ? "" : " ") + "International delay risks are "
+                    + "random demo values from 9% to 21%, not predictions.";
+        }
+        riskNote.setText(note);
         riskNote.setVisible(true);
+    }
+
+    private static boolean crossesBorder(Airport from, Airport to) {
+        if (from == null || to == null) {
+            return false;
+        }
+        String fromCountry = flightCountry(from);
+        String toCountry = flightCountry(to);
+        return !fromCountry.isBlank() && !toCountry.isBlank()
+                && !fromCountry.equals(toCountry);
+    }
+
+    private static String flightCountry(Airport airport) {
+        String country = airport.country().toUpperCase(Locale.ROOT);
+        // Keep U.S. territory routes in the same domestic scope.
+        return switch (country) {
+            case "AS", "GU", "MP", "PR", "VI", "UM" -> "US";
+            default -> country;
+        };
     }
 
     private boolean fitsLimits(Itinerary itinerary) {
@@ -492,6 +525,9 @@ public class FlightSearchView extends VerticalLayout {
         }
 
         long percent = Math.round(risk * 100);
+        if (simulatedRisks.contains(itinerary)) {
+            return new Span(percent + "% (Simulated)");
+        }
         String level;
         String color;
 

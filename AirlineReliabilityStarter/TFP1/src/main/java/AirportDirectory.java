@@ -119,4 +119,12 @@ public class AirportDirectory {
     public List<Airport> btsAirports() {
         return btsAirports;
     }
+
+    // Include international airports already present in airports.csv.
+    public List<Airport> allAirports() {
+        return byCode.values().stream()
+                .sorted(Comparator.comparing(Airport::cityAndRegion)
+                        .thenComparing(Airport::code))
+                .toList();
+    }
 }

@@ -1,0 +1,155 @@
+html {
+    scroll-behavior: smooth;
+}
+
+.ar-page {
+    background: #f7f3ec;
+    color: #22201d;
+}
+
+.ar-hero {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 135vh;
+    min-height: 135svh;
+    color: white;
+    background-color: #685044;
+    background-image:
+            linear-gradient(180deg, #110f0ec7, #110f0e80 33%, #110f0e05 75%),
+            url("/airline-design/sunset.webp");
+    background-position: center;
+    background-size: cover;
+    background-repeat: no-repeat;
+}
+
+.ar-hero-copy {
+    width: min(1500px, 91%);
+    margin: 0 auto;
+    padding: clamp(48px, 9vh, 100px) 0 2rem;
+}
+
+.ar-hero h1 {
+    margin: 0;
+    color: inherit;
+    font: 750 clamp(4rem, 13vw, 13rem) / .88 system-ui, sans-serif;
+    letter-spacing: -.085em;
+}
+
+.ar-hero h1 span {
+    display: block;
+}
+
+.ar-hero p {
+    margin: clamp(24px, 4vh, 44px) 0 24px;
+    color: inherit;
+    font-size: clamp(1rem, 2vw, 1.35rem);
+}
+
+.ar-jump {
+    display: inline-block;
+    padding: .8rem 1.2rem;
+    border-radius: 5px;
+    background: #fff7ea;
+    color: #25211e;
+    font-weight: 650;
+    text-decoration: none;
+}
+
+.ar-jump:focus-visible {
+    outline: 2px solid white;
+    outline-offset: 5px;
+}
+
+.ar-content {
+    box-sizing: border-box;
+    max-width: min(1200px, calc(100% - 48px));
+    margin-inline: auto;
+    padding-block: 40px 56px;
+    scroll-margin-top: 12px;
+    color-scheme: light;
+    --lumo-base-color: #fcfaf6;
+    --lumo-body-text-color: #22201d;
+    --lumo-header-text-color: #22201d;
+    --lumo-secondary-text-color: #5c5148;
+    --lumo-primary-color: #29231e;
+    --lumo-primary-text-color: #29231e;
+    --lumo-primary-contrast-color: #fff;
+    --lumo-contrast: #22201d;
+    --lumo-contrast-5pct: #22201d0d;
+    --lumo-contrast-10pct: #22201d1a;
+    --lumo-contrast-20pct: #22201d33;
+}
+
+.ar-content h2 {
+    margin: 0 0 .3rem;
+    font: 700 clamp(2rem, 4vw, 3.7rem) / 1.04 system-ui, sans-serif;
+    letter-spacing: -.05em;
+}
+
+.ar-panel {
+    box-sizing: border-box;
+    width: 100%;
+    border: 1px solid #d8d0c5;
+    border-radius: 8px;
+    background: #fcfaf6;
+}
+
+.ar-search-row,
+.ar-preferences-row {
+    display: grid;
+    width: 100%;
+    gap: .75rem;
+    align-items: baseline;
+}
+
+.ar-search-row {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, 1fr) auto;
+}
+
+.ar-preferences-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.ar-search-row > :not(vaadin-button),
+.ar-preferences-row > * {
+    width: 100% !important;
+    min-width: 0;
+}
+
+.ar-search-row > *::part(input-field),
+.ar-preferences-row > *::part(input-field) {
+    box-shadow: inset 0 0 0 1px #a89d90;
+    background: #fcfaf6;
+}
+
+@media (max-width: 760px) {
+    .ar-search-row,
+    .ar-preferences-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 520px) {
+    .ar-hero {
+        min-height: 120svh;
+    }
+
+    .ar-hero h1 {
+        font-size: clamp(2.8rem, 15vw, 5rem);
+    }
+
+    .ar-content {
+        max-width: calc(100% - 24px);
+    }
+
+    .ar-search-row,
+    .ar-preferences-row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html {
+        scroll-behavior: auto;
+    }
+}
